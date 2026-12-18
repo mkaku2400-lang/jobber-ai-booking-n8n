@@ -1,0 +1,212 @@
+{
+  "name": "Jobber: free visit slots",
+  "nodes": [
+    {
+      "id": "9477bdfd-88f3-4375-98e1-48ba4ddfb3a4",
+      "name": "Free slots request (POST /webhook/jobber-free-slots)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        240,
+        300
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "jobber-free-slots",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "webhookId": "e9c08c44-ab3b-423d-8274-95a636a09cc4"
+    },
+    {
+      "id": "274f38b4-15f2-4375-ac9e-653492e8798f",
+      "name": "Day to check",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const TZ = 'America/New_York';\nconst WINDOWS = [['08:00','10:00'],['10:00','12:00'],['12:00','14:00'],['14:00','16:00']];\nfunction offsetFor(date) {           // \"-05:00\" or \"-04:00\" for that date in New York\n  const d = new Date(date + 'T12:00:00Z');\n  const name = new Intl.DateTimeFormat('en-US', { timeZone: TZ, timeZoneName: 'shortOffset' })\n    .formatToParts(d).find(p => p.type === 'timeZoneName').value;   // e.g. GMT-5\n  const h = Number(name.replace('GMT', '')) || 0;\n  return (h < 0 ? '-' : '+') + String(Math.abs(h)).padStart(2, '0') + ':00';\n}\nconst iso = (date, time) => date + 'T' + time + ':00' + offsetFor(date);\nconst overlaps = (a1, a2, b1, b2) => new Date(a1) < new Date(b2) && new Date(b1) < new Date(a2);\nconst busyQuery = (date) => ({\n  query: 'query Busy($r: DateRange!) { scheduledItems(filter: { includeUnassigned: true, occursWithin: $r }, first: 100) { nodes { __typename ... on Assessment { startAt endAt } ... on Visit { startAt endAt } ... on Task { startAt endAt } ... on Event { startAt endAt } } } }',\n  variables: { r: { startAt: iso(date, '00:00'), endAt: iso(date, '23:59') } },\n});\n\nconst b = $json.body || $json;\nconst date = String(b.date || '').trim();\nif (!/^\\d{4}-\\d{2}-\\d{2}$/.test(date)) return [{ json: { ok: false, error: 'date must be YYYY-MM-DD' } }];\nconst day = new Date(date + 'T12:00:00Z').getUTCDay();\nif (day === 0 || day === 6) return [{ json: { ok: true, date, free: [], note: 'No visits on weekends' } }];\nreturn [{ json: { ok: true, date, gql: busyQuery(date) } }];"
+      }
+    },
+    {
+      "id": "5e2c687f-ecf1-4156-8e2c-304f3296530f",
+      "name": "Weekday with a valid date?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        720,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "70e8b599-4e26-4f2a-852a-6e4e360325e7",
+              "leftValue": "={{ $json.ok && !!$json.gql }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "d4de5c5c-b14e-4eb7-b6a6-192ef7b31ff3",
+      "name": "Jobber: what is already scheduled",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        220
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.getjobber.com/api/graphql",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "oAuth2Api",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-JOBBER-GRAPHQL-VERSION",
+              "value": "2026-05-12"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.gql) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "8d6d6aaa-0326-4f7e-aa92-faa7c39837ca",
+      "name": "Open windows",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        220
+      ],
+      "parameters": {
+        "jsCode": "const TZ = 'America/New_York';\nconst WINDOWS = [['08:00','10:00'],['10:00','12:00'],['12:00','14:00'],['14:00','16:00']];\nfunction offsetFor(date) {           // \"-05:00\" or \"-04:00\" for that date in New York\n  const d = new Date(date + 'T12:00:00Z');\n  const name = new Intl.DateTimeFormat('en-US', { timeZone: TZ, timeZoneName: 'shortOffset' })\n    .formatToParts(d).find(p => p.type === 'timeZoneName').value;   // e.g. GMT-5\n  const h = Number(name.replace('GMT', '')) || 0;\n  return (h < 0 ? '-' : '+') + String(Math.abs(h)).padStart(2, '0') + ':00';\n}\nconst iso = (date, time) => date + 'T' + time + ':00' + offsetFor(date);\nconst overlaps = (a1, a2, b1, b2) => new Date(a1) < new Date(b2) && new Date(b1) < new Date(a2);\nconst busyQuery = (date) => ({\n  query: 'query Busy($r: DateRange!) { scheduledItems(filter: { includeUnassigned: true, occursWithin: $r }, first: 100) { nodes { __typename ... on Assessment { startAt endAt } ... on Visit { startAt endAt } ... on Task { startAt endAt } ... on Event { startAt endAt } } } }',\n  variables: { r: { startAt: iso(date, '00:00'), endAt: iso(date, '23:59') } },\n});\n\nconst date = $('Day to check').first().json.date;\nconst busy = ($json.data?.scheduledItems?.nodes || []).filter(n => n.startAt && n.endAt);\nconst now = new Date();\nconst free = WINDOWS\n  .map(([s, e]) => ({ start: iso(date, s), end: iso(date, e), label: s + '-' + e + ' Eastern' }))\n  .filter(w => new Date(w.start) > now && !busy.some(b => overlaps(w.start, w.end, b.startAt, b.endAt)));\nreturn [{ json: { ok: true, date, free, busy_count: busy.length, errors: $json.errors || undefined } }];"
+      }
+    },
+    {
+      "id": "7a544c73-758c-4dad-8081-b59a531c2aeb",
+      "name": "Answer: open windows",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1440,
+        220
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "responseCode": "={{ $json.ok === false ? 400 : 200 }}"
+        }
+      }
+    },
+    {
+      "id": "eed4d6a3-d8b1-4361-a69e-c61ef34ac9f4",
+      "name": "Answer: no lookup needed",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1680,
+        400
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "responseCode": "={{ $json.ok === false ? 400 : 200 }}"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Free slots request (POST /webhook/jobber-free-slots)": {
+      "main": [
+        [
+          {
+            "node": "Day to check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Day to check": {
+      "main": [
+        [
+          {
+            "node": "Weekday with a valid date?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Weekday with a valid date?": {
+      "main": [
+        [
+          {
+            "node": "Jobber: what is already scheduled",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Answer: no lookup needed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Jobber: what is already scheduled": {
+      "main": [
+        [
+          {
+            "node": "Open windows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Open windows": {
+      "main": [
+        [
+          {
+            "node": "Answer: open windows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/New_York"
+  }
+}
